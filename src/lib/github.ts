@@ -60,7 +60,8 @@ function setCached<T>(key: string, value: T): void {
 
 export function clearContentCache(): void {
   fresh.clear();
-  stale.clear();
+  // keep `stale` as a fallback: a cache clear (webhook) never blocks a
+  // request - the next one serves stale and triggers the background refresh
 }
 
 function ghHeaders(extra: Record<string, string> = {}): Record<string, string> {
