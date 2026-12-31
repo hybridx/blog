@@ -1,16 +1,41 @@
 ---
-import BlogPost from '../../layouts/BlogPost.astro';
-import CommentForm from '../../components/CommentForm.astro';
+import Base from '../../layouts/Base.astro';
+import { renderMarkdown } from '../../lib/markdown';
+import { getPost } from '../../lib/github';
 import CommentList from '../../components/CommentList.astro';
+import CommentForm from '../../components/CommentForm.astro';
 
 export const prerender = false;
 
 const { slug } = Astro.params;
+
+let post = null;
+let html = '';
+let notFound = false;
+try {
+  post = slug ? await getPost(slug) : null;
+  if (post) html = await renderMarkdown(post.markdown);
+  else notFound = true;
+} catch {
+  notFound = true;
+}
 ---
 
-<BlogPost title={slug ?? 'Post'}>
-  <h1>{slug}</h1>
-  <p>Post content will load from GitHub.</p>
-  <CommentList comments={[]} />
-  {slug && <CommentForm postSlug={slug} />}
-</BlogPost>
+<Base title={post ? `${post.title} - Notes from the Homelab` : 'Notes from the Homelab'}>
+  {notFound ? (
+    <article>
+      <div class="post-meta">404</div>
+      <h2><a href="/">post not found</a></h2>
+      <p>That post does not exist (yet). <a href="/">Back home</a>.</p>
+    </article>
+  ) : (
+    <article>
+      <div class="post-meta">{post!.date}</div>
+      <h2>{post!.title}</h2>
+      <div class="post-body" set:html={html} />
+      <p style="margin-top:40px"><a class="more" href="/">&larr; back to all posts</a></p>
+    </article>
+  )}
+  {post && <CommentList comments={[]} />}
+  {post && <CommentForm postSlug={post.slug} />}
+</Base>

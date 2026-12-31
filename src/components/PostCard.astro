@@ -3,12 +3,15 @@ interface Props {
   slug: string;
   title: string;
   excerpt?: string;
+  date?: string;
 }
 
-const { slug, title, excerpt } = Astro.props;
+const { slug, title, excerpt, date } = Astro.props;
 ---
 
-<article class="post-card">
-  <h2><a href={`/blog/${slug}`}>{title}</a></h2>
-  {excerpt && <p>{excerpt}</p>}
+<article>
+  <div class="post-meta">{date ?? ''}</div>
+  <h2><a href={`/blog/${slug}/`}>{title}</a></h2>
+  <p>{excerpt}</p>
+  <a class="more" href={`/blog/${slug}/`}>read more &rarr;</a>
 </article>

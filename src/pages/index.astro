@@ -1,11 +1,22 @@
 ---
 import Base from '../layouts/Base.astro';
 import PostCard from '../components/PostCard.astro';
+import { listPosts } from '../lib/github';
+
+export const prerender = false;
+
+let posts: Awaited<ReturnType<typeof listPosts>> = [];
+let fetchError: string | null = null;
+
+try {
+  posts = await listPosts();
+} catch (err) {
+  fetchError = err instanceof Error ? err.message : 'failed to load posts';
+}
 ---
 
-<Base title="Home">
-  <h1>Posts</h1>
-  <section class="post-list">
-    <PostCard slug="example" title="Example post" excerpt="Coming soon." />
-  </section>
+<Base title="Notes from the Homelab">
+  {fetchError && <p class="post-meta">posts temporarily unavailable ({fetchError}) - retry shortly.</p>}
+  {!fetchError && posts.length === 0 && <p class="post-meta">no posts yet.</p>}
+  {posts.map((p) => <PostCard slug={p.slug} title={p.title} excerpt={p.excerpt ?? ''} date={p.date} />)}
 </Base>

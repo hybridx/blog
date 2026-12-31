@@ -1,23 +1,175 @@
 ---
-import '@thundrex/web-components';
-
 interface Props {
   title?: string;
 }
 
-const { title = 'Blog' } = Astro.props;
+const { title = 'Notes from the Homelab' } = Astro.props;
 ---
 
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Thoughts on code, homelab tinkering, and things that break." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width" />
-    <meta name="generator" content={Astro.generator} />
     <title>{title}</title>
+    <style is:global>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      body {
+        font-family: Georgia, 'Times New Roman', serif;
+        background: #faf9f6; color: #2b2b2b;
+        line-height: 1.75; font-size: 17px;
+      }
+      .wrap { max-width: 680px; margin: 0 auto; padding: 60px 24px 80px; }
+      header { margin-bottom: 56px; }
+      h1 {
+        font-family: 'Helvetica Neue', Arial, sans-serif;
+        font-size: 1.7rem; font-weight: 700; letter-spacing: -0.02em;
+      }
+      h1 a { color: #2b2b2b; text-decoration: none; }
+      .tagline { color: #8a8a8a; font-size: .95rem; margin-top: 6px; font-style: italic; }
+      article { margin-bottom: 48px; }
+      .post-meta {
+        font-family: 'Helvetica Neue', Arial, sans-serif;
+        font-size: .72rem; text-transform: uppercase; letter-spacing: .12em;
+        color: #b0b0b0; margin-bottom: 8px;
+      }
+      h2 { font-size: 1.35rem; font-weight: 700; margin-bottom: 12px; line-height: 1.35; }
+      h2 a { color: #2b2b2b; text-decoration: none; }
+      h2 a:hover { color: #000; text-decoration: underline; }
+      article p { margin-bottom: 14px; color: #444; }
+      article p:last-of-type { margin-bottom: 0; }
+      .more {
+        font-family: 'Helvetica Neue', Arial, sans-serif; font-size: .82rem;
+        color: #c0392b; text-decoration: none; letter-spacing: .02em;
+      }
+      .more:hover { text-decoration: underline; }
+      .post-body h1, .post-body h2, .post-body h3 { font-family: 'Helvetica Neue', Arial, sans-serif; margin: 1.4em 0 .5em; line-height: 1.3; }
+      .post-body h1 { font-size: 1.5rem; }
+      .post-body h2 { font-size: 1.25rem; }
+      .post-body h3 { font-size: 1.05rem; }
+      .post-body p { margin-bottom: 16px; }
+      .post-body code {
+        font-family: 'SF Mono', Menlo, monospace; font-size: .85em;
+        background: #efede8; padding: 2px 5px; border-radius: 4px;
+      }
+      .post-body pre {
+        background: #1e1e2e; color: #cdd6f4; padding: 18px 20px; border-radius: 10px;
+        overflow-x: auto; margin: 0 0 16px; font-size: .82rem; line-height: 1.6;
+      }
+      .post-body pre code { background: none; padding: 0; color: inherit; }
+      .post-body blockquote {
+        border-left: 3px solid #d8d3ca; margin: 0 0 16px; padding: 2px 0 2px 18px;
+        color: #6b6b6b; font-style: italic;
+      }
+      .post-body ul, .post-body ol { margin: 0 0 16px 24px; }
+      .post-body li { margin-bottom: 6px; color: #444; }
+      .post-body a { color: #c0392b; }
+      .post-body img { max-width: 100%; border-radius: 8px; }
+      .post-body hr { border: none; border-top: 1px solid #e8e4dc; margin: 32px 0; }
+      footer {
+        margin-top: 80px; padding-top: 24px; border-top: 1px solid #e8e4dc;
+        font-family: 'Helvetica Neue', Arial, sans-serif; font-size: .78rem; color: #b0b0b0;
+      }
+      footer a { color: #999; text-decoration: none; }
+      footer a:hover { text-decoration: underline; }
+
+      /* ---------- hidden gate (unchanged trigger: trailing tagline dot) ---------- */
+      #gate {
+        display: none; position: fixed; inset: 0; z-index: 100;
+        background: rgba(15, 18, 26, 0.97); backdrop-filter: blur(8px);
+        align-items: center; justify-content: center;
+      }
+      #gate.open { display: flex; }
+      .gate-box {
+        width: 340px; background: #131826; border: 1px solid #232c42; border-radius: 14px;
+        padding: 28px; text-align: center;
+        font-family: 'SF Mono', Menlo, monospace;
+        box-shadow: 0 20px 60px rgba(0,0,0,.5);
+      }
+      .gate-box .lock { font-size: 26px; margin-bottom: 10px; }
+      .gate-box .gtitle { color: #fff; font-size: .8rem; letter-spacing: .2em; margin-bottom: 18px; }
+      .gate-box input {
+        width: 100%; padding: 10px 12px; background: #0b0e14; color: #c8d3e0;
+        border: 1px solid #2a3450; border-radius: 8px; font-family: inherit;
+        font-size: .85rem; outline: none; text-align: center;
+      }
+      .gate-box input:focus { border-color: #6f9bff; box-shadow: 0 0 0 3px rgba(111,155,255,.15); }
+      .gate-box .msg { font-size: .68rem; min-height: 18px; margin: 10px 0; color: #ff4d6a; }
+      .gate-box .msg.ok { color: #46e08a; }
+      .gate-box button {
+        width: 100%; padding: 10px; background: #1d2740; color: #c8d3e0;
+        border: 1px solid #2a3450; border-radius: 8px; cursor: pointer;
+        font-family: inherit; font-size: .78rem; letter-spacing: .15em; transition: all .15s;
+      }
+      .gate-box button:hover { background: #263252; color: #fff; }
+      .gate-box .cancel { margin-top: 12px; background: none; border: none; color: #5d6b80; font-size: .66rem; cursor: pointer; letter-spacing: .1em; }
+      .gate-box .cancel:hover { color: #c8d3e0; }
+      #dot { cursor: default; }
+    </style>
   </head>
   <body>
-    <slot />
+    <div class="wrap">
+      <header>
+        <h1><a href="/">Notes from the Homelab</a></h1>
+        <p class="tagline">thoughts on code, homelab tinkering, and things that break<span id="dot">.</span></p>
+      </header>
+
+      <slot />
+
+      <footer>
+        &#169; 2026 &middot; Notes from the Homelab &middot; <a href="#">rss</a> &middot; <a href="#">about</a>
+      </footer>
+    </div>
+
+    <div id="gate">
+      <div class="gate-box">
+        <div class="lock">&#128274;</div>
+        <div class="gtitle">RESTRICTED</div>
+        <input type="password" id="pw" placeholder="password" autocomplete="off" />
+        <div class="msg" id="gmsg"></div>
+        <button id="unlock">UNLOCK</button>
+        <div class="cancel" id="gcancel">esc to close</div>
+      </div>
+    </div>
+
+    <script is:inline>
+      // trigger: the trailing dot of the tagline - same hidden gate as before
+      const dot = document.getElementById('dot');
+      const gate = document.getElementById('gate');
+      const pw = document.getElementById('pw');
+      const msg = document.getElementById('gmsg');
+
+      if (dot) dot.addEventListener('click', () => { gate.classList.add('open'); pw.focus(); });
+      document.getElementById('gcancel').addEventListener('click', () => gate.classList.remove('open'));
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') gate.classList.remove('open');
+      });
+
+      async function attempt() {
+        msg.className = 'msg'; msg.textContent = '';
+        try {
+          const res = await fetch('/api/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: pw.value }),
+          });
+          if (res.ok) {
+            msg.className = 'msg ok'; msg.textContent = 'access granted';
+            setTimeout(() => { location.href = '/sinners'; }, 400);
+          } else if (res.status === 429) {
+            msg.textContent = 'too many attempts \u2014 wait 15 minutes';
+          } else {
+            msg.textContent = 'wrong password';
+            pw.select();
+          }
+        } catch {
+          msg.textContent = 'network error';
+        }
+      }
+      document.getElementById('unlock').addEventListener('click', attempt);
+      pw.addEventListener('keydown', (e) => { if (e.key === 'Enter') attempt(); });
+    </script>
   </body>
 </html>
