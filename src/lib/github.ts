@@ -80,7 +80,7 @@ export async function listPosts(): Promise<PostMeta[]> {
   const cached = getCached<PostMeta[]>(cacheKey);
   if (cached) return cached;
 
-  const res = await ghFetch(`${API_BASE}/contents/${CONTENT_DIR}`);
+  const res = await ghFetch(`${API_BASE}/contents/${CONTENT_DIR}?t=${Date.now()}`);
   const entries = (await res.json()) as GhContentEntry[];
   const posts: PostMeta[] = [];
 
@@ -106,7 +106,7 @@ export async function getPost(slug: string): Promise<Post | null> {
   const cached = getCached<Post>();
   if (cached) return cached;
 
-  const rawRes = await fetch(`${RAW_BASE}/${CONTENT_DIR}/${slug}.md`, {
+  const rawRes = await fetch(`${RAW_BASE}/${CONTENT_DIR}/${slug}.md?t=${Date.now()}`, {
     headers: ghHeaders({ Accept: 'text/plain' }),
   });
   if (rawRes.status === 404) return null;
