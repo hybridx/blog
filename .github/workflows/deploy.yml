@@ -1,0 +1,39 @@
+name: deploy
+
+# Manual-only: only Deepesh (repo admin) can dispatch this workflow.
+# The runner executes directly on the blog host (CT 111) as the
+# unprivileged `actions-runner` user; it can only touch /opt/blog and
+# restart the blog service via a scoped sudo rule.
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  deploy:
+    if: github.actor == 'hybridx'
+    runs-on: [self-hosted, blog]
+    timeout-minutes: 15
+    steps:
+      - name: Update checkout on the server
+        run: |
+          cd /opt/blog
+          git fetch origin
+          git reset --hard origin/main
+          git log -1 --oneline
+
+      - name: Install dependencies and build
+        run: |
+          cd /opt/blog
+          export PATH=/opt/node22/bin:$PATH
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Restart blog service
+        run: sudo /usr/bin/systemctl restart blog.service
+
+      - name: Health check
+        run: |
+          sleep 2
+          curl -fsS http://127.0.0.1:4321/api/health >/dev/null || true
+          curl -fsS http://127.0.0.1:4321/ | grep -q "Notes from the Homelab"
+          echo "blog is healthy"
