@@ -1,39 +1,38 @@
 name: deploy
 
-# Manual-only: only Deepesh (repo admin) can dispatch this workflow.
-# The runner executes directly on the blog host (CT 111) as the
-# unprivileged `actions-runner` user; it can only touch /opt/blog and
-# restart the blog service via a scoped sudo rule.
-
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+
+permissions: {}
+concurrency: blog-production
 
 jobs:
-  deploy:
-    if: github.actor == 'hybridx'
-    runs-on: [self-hosted, blog]
-    timeout-minutes: 15
+  validate:
+    if: >-
+      github.repository == 'hybridx/blog' && github.ref == 'refs/heads/main' &&
+      github.actor == 'hybridx' && github.triggering_actor == 'hybridx'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      ASTRO_TELEMETRY_DISABLED: 1
     steps:
-      - name: Update checkout on the server
+      - name: Check out the selected public commit without credentials
         run: |
-          cd /opt/blog
-          git fetch origin
-          git reset --hard origin/main
-          git log -1 --oneline
-
-      - name: Install dependencies and build
+          git init -q
+          git fetch --depth=1 https://github.com/hybridx/blog.git refs/heads/main
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+      - name: Verify Node runtime
         run: |
-          cd /opt/blog
-          export PATH=/opt/node22/bin:$PATH
-          npm ci --no-audit --no-fund
+          cd "$RUNNER_TEMP"
+          archive=node-v24.24.0-linux-x64.tar.xz
+          curl -fsS --retry 3 "https://nodejs.org/dist/v24.24.0/$archive" -o "$archive"
+          echo "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17  $archive" | sha256sum -c -
+          tar -xf "$archive"
+          echo "$RUNNER_TEMP/node-v24.24.0-linux-x64/bin" >> "$GITHUB_PATH"
+      - name: Validate the release for the homelab
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          npm audit --audit-level=high
           npm run build
-
-      - name: Restart blog service
-        run: sudo /usr/bin/systemctl restart blog.service
-
-      - name: Health check
-        run: |
-          sleep 2
-          curl -fsS http://127.0.0.1:4321/api/health >/dev/null || true
-          curl -fsS http://127.0.0.1:4321/ | grep -q "Notes from the Homelab"
-          echo "blog is healthy"
+          node --test tests/site.mjs

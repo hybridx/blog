@@ -3,20 +3,31 @@ import Base from '../layouts/Base.astro';
 import PostCard from '../components/PostCard.astro';
 import { listPosts } from '../lib/github';
 
-export const prerender = false;
-
-let posts: Awaited<ReturnType<typeof listPosts>> = [];
-let fetchError: string | null = null;
-
-try {
-  posts = await listPosts();
-} catch (err) {
-  fetchError = err instanceof Error ? err.message : 'failed to load posts';
-}
+const posts = await listPosts().catch(() => []);
+if (!posts.length) Astro.response.status = 503;
+const topics = [...new Set(posts.map(post => post.topic))].sort();
 ---
-
-<Base title="Notes from the Homelab">
-  {fetchError && <p class="post-meta">posts temporarily unavailable ({fetchError}) - retry shortly.</p>}
-  {!fetchError && posts.length === 0 && <p class="post-meta">no posts yet.</p>}
-  {posts.map((p) => <PostCard slug={p.slug} title={p.title} excerpt={p.excerpt ?? ''} date={p.date} />)}
+<Base>
+  <section class="hero">
+    <div>
+      <h1>Notes from the<br/><em>Homelab.</em></h1>
+      <p>I'm Deepesh, a software engineer. I write about frontend development, self-hosting, and the things that break along the way.</p>
+    </div>
+    <img src="/lab.svg" width="500" height="310" alt="" fetchpriority="high" />
+  </section>
+  <section aria-label="Articles">
+    <div class="tools">
+      <div class="topics" role="group" aria-label="Filter by topic">
+        {['', ...topics].map(topic => <button data-filter={topic} aria-pressed={!topic}>{topic || 'All posts'}</button>)}
+      </div>
+      <label class="search">
+        <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 5 5"/></svg>
+        <input id="search" type="search" aria-label="Search posts" placeholder="Search posts" />
+        <kbd>/</kbd>
+      </label>
+    </div>
+    {!posts.length && <p>Posts temporarily unavailable. Please try again shortly.</p>}
+    <p id="empty" role="status" hidden>No posts match. Try a different search or topic.</p>
+    {posts.map(post => <PostCard {...post} />)}
+  </section>
 </Base>

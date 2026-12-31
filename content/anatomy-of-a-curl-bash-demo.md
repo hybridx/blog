@@ -1,6 +1,7 @@
 ---
 title: "Anatomy of a curl | bash demo: four ways your trust gets sold"
 date: "2026-12-31"
+topic: Security
 excerpt: "I built a demo that shows exactly what a malicious install one-liner can do - a fake shell update prompt, a cookie-harvesting extension, a poisoned npm postinstall, and an MCP server that reads your files. Here is how each one works."
 ---
 

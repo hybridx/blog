@@ -1,6 +1,7 @@
 ---
 title: "curl | bash will eventually bite you: a demo"
 date: "2026-12-03"
+topic: Security
 excerpt: "Every install instruction on the internet says pipe this to bash. I built a small demo that shows exactly what a malicious one-liner can do - fake shell update prompts, cookie harvesting extensions, npm postinstall hooks, even poisoned AI tools."
 ---
 

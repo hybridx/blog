@@ -2,40 +2,24 @@
 import Base from '../../layouts/Base.astro';
 import { renderMarkdown } from '../../lib/markdown';
 import { getPost } from '../../lib/github';
-import CommentList from '../../components/CommentList.astro';
-import CommentForm from '../../components/CommentForm.astro';
 
-export const prerender = false;
-
-const { slug } = Astro.params;
-
-let post = null;
-let html = '';
-let notFound = false;
-try {
-  post = slug ? await getPost(slug) : null;
-  if (post) html = await renderMarkdown(post.markdown);
-  else notFound = true;
-} catch {
-  notFound = true;
-}
+const post = await getPost(Astro.params.slug || '');
+if (!post) Astro.response.status = 404;
+const html = post ? await renderMarkdown(post.markdown) : '';
 ---
-
-<Base title={post ? `${post.title} - Notes from the Homelab` : 'Notes from the Homelab'}>
-  {notFound ? (
-    <article>
-      <div class="post-meta">404</div>
-      <h2><a href="/">post not found</a></h2>
-      <p>That post does not exist (yet). <a href="/">Back home</a>.</p>
-    </article>
-  ) : (
-    <article>
-      <div class="post-meta">{post!.date}</div>
-      <h2>{post!.title}</h2>
-      <div class="post-body" set:html={html} />
-      <p style="margin-top:40px"><a class="more" href="/">&larr; back to all posts</a></p>
-    </article>
-  )}
-  {post && <CommentList comments={[]} />}
-  {post && <CommentForm postSlug={post.slug} />}
+<Base title={post?.title ?? 'Post not found'} description={post?.excerpt}>
+  <article class="reader" data-topic={post?.topic}>
+    <a class="back" href="/">← All posts</a>
+    {post ? (
+      <>
+        <div class="meta"><span>{post.topic}</span> · {post.date} · {post.minutes} min read</div>
+        <h1>{post.title}</h1>
+        <div class="post-body" set:html={html} />
+        <aside>
+          <a href={`https://github.com/hybridx/blog/blob/main/content/${post.slug}.md`}>Read the Markdown ↗</a>
+          <a href="/">More posts →</a>
+        </aside>
+      </>
+    ) : <h1>Post not found</h1>}
+  </article>
 </Base>

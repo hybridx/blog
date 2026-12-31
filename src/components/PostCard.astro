@@ -1,17 +1,15 @@
 ---
-interface Props {
-  slug: string;
-  title: string;
-  excerpt?: string;
-  date?: string;
-}
+import type { PostMeta as Props } from '../lib/github';
 
-const { slug, title, excerpt, date } = Astro.props;
+const { slug, title, excerpt, date, topic, minutes } = Astro.props;
+const when = new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 ---
-
-<article>
-  <div class="post-meta">{date ?? ''}</div>
-  <h2><a href={`/blog/${slug}/`}>{title}</a></h2>
-  <p>{excerpt}</p>
-  <a class="more" href={`/blog/${slug}/`}>read more &rarr;</a>
+<article class="entry" data-topic={topic}>
+  <time datetime={date}>{when}</time>
+  <div>
+    <div class="meta"><span>{topic}</span> · {minutes} min read</div>
+    <h2><a href={`/blog/${slug}/`}>{title}</a></h2>
+    <p>{excerpt}</p>
+  </div>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
 </article>

@@ -1,10 +1,8 @@
 /**
- * GitHub content client: blog posts live as Markdown files in this repo
- * (hybridx/blog) under `content/`. The deployed site fetches them through
- * the GitHub API / raw endpoints - pushing a new post to `main` makes it
- * appear on the site (webhook invalidates the cache instantly, otherwise
- * the TTL revalidates within CACHE_TTL_MS).
+ * Serve a complete snapshot from memory. The deployed Markdown is available
+ * even on a cold start with no DNS. GitHub updates it in the background.
  */
+import { createHash } from 'node:crypto';
 
 const REPO_OWNER = process.env.BLOG_REPO_OWNER || 'hybridx';
 const REPO_NAME = process.env.BLOG_REPO_NAME || 'blog';
@@ -13,81 +11,16 @@ const CONTENT_DIR = process.env.BLOG_CONTENT_DIR || 'content';
 const GITHUB_TOKEN = process.env.GITHUB_PAT || '';
 
 const API_BASE = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}`;
-const RAW_BASE = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${REPO_BRANCH}`;
-
-export const CACHE_TTL_MS = 5 * 60 * 1000; // 5 min: implicit polling fallback
-
-/**
- * Stale-while-revalidate cache (L1 from the LLD): a fresh value is served
- * instantly; after the TTL the stale value is STILL served instantly while
- * a single-flight background refresh runs. Only the very first request
- * after boot (or a webhook cache clear) waits for GitHub.
- */
-const fresh = new Map<string, { value: unknown; fetchedAt: number }>();
-const stale = new Map<string, unknown>();
-const inflight = new Map<string, Promise<unknown>>();
-
-async function cached<T>(key: string, refresh: () => Promise<T>): Promise<T> {
-  const hit = fresh.get(key);
-  if (hit && Date.now() - hit.fetchedAt < CACHE_TTL_MS) return hit.value as T;
-
-  if (!inflight.has(key)) {
-    const p = (async () => {
-      const v = await refresh();
-      fresh.set(key, { value: v, fetchedAt: Date.now() });
-      stale.set(key, v);
-      return v;
-    })();
-    p.catch(() => {}); // rejections are surfaced below, never unhandled
-    inflight.set(key, p);
-    p.finally(() => inflight.delete(key));
-  }
-
-  if (stale.has(key)) return stale.get(key) as T; // serve stale, refresh runs
-  return inflight.get(key) as Promise<T>;          // first ever: wait once
-}
-
-function getCached<T>(key: string): T | null {
-  const hit = fresh.get(key);
-  if (hit && Date.now() - hit.fetchedAt < CACHE_TTL_MS) return hit.value as T;
-  return null;
-}
-
-function setCached<T>(key: string, value: T): void {
-  fresh.set(key, { value, fetchedAt: Date.now() });
-  stale.set(key, value);
-}
-
-export function clearContentCache(): void {
-  fresh.clear();
-  // keep `stale` as a fallback: a cache clear (webhook) never blocks a
-  // request - the next one serves stale and triggers the background refresh
-}
-
-function ghHeaders(extra: Record<string, string> = {}): Record<string, string> {
-  const h: Record<string, string> = {
-    'User-Agent': 'blog.181094.xyz content fetcher',
-    Accept: 'application/vnd.github+json',
-    ...extra,
-  };
-  if (GITHUB_TOKEN) h.Authorization = `Bearer ${GITHUB_TOKEN}`;
-  return h;
-}
-
-async function ghFetch(url: string): Promise<Response> {
-  const res = await fetch(url, { headers: ghHeaders() });
-  if (res.status === 403 || res.status === 429) {
-    throw new Error(`GitHub API rate limited (${res.status})`);
-  }
-  if (!res.ok) throw new Error(`GitHub API ${res.status} for ${url}`);
-  return res;
-}
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const POST_FILE = /^([\w-]+)\.md$/;
 
 export interface PostMeta {
   slug: string;
   title: string;
   date: string; // ISO date from frontmatter
   excerpt?: string;
+  topic: string;
+  minutes: number;
 }
 
 export interface Post extends PostMeta {
@@ -96,63 +29,116 @@ export interface Post extends PostMeta {
 
 interface GhContentEntry {
   name: string;
-  path: string;
   type: string;
-  download_url: string | null;
+  sha: string;
 }
 
-/**
- * List post metadata for every `content/*.md` file, newest first.
- */
-export async function listPosts(): Promise<PostMeta[]> {
-  return cached('posts:list', async () => {
-    const res = await ghFetch(`${API_BASE}/contents/${CONTENT_DIR}?t=${Date.now()}`);
-    const entries = (await res.json()) as GhContentEntry[];
+function parsePost(slug: string, source: string): Post | null {
+  const { frontmatter, body } = parseFrontmatter(source);
+  if (!frontmatter.title || !/^\d{4}-\d{2}-\d{2}$/.test(frontmatter.date) || !body.trim()) return null;
+  return {
+    slug,
+    title: frontmatter.title,
+    date: frontmatter.date || '',
+    excerpt: frontmatter.excerpt,
+    topic: frontmatter.topic || 'Engineering',
+    minutes: Math.max(1, Math.ceil(body.trim().split(/\s+/).length / 220)),
+    markdown: body,
+  };
+}
 
-    // fetch all posts in parallel - one round trip, not N serial ones
-    const metas = await Promise.all(
-      entries
-        .filter((e) => e.type === 'file' && e.name.endsWith('.md'))
-        .map(async (e): Promise<PostMeta | null> => {
-          const slug = e.name.replace(/\.md$/, '');
-          const post = await getPost(slug).catch(() => null);
-          return post
-            ? { slug: post.slug, title: post.title, date: post.date, excerpt: post.excerpt }
-            : null;
-        })
-    );
+function bundledPosts(): CachedPost[] {
+  // Never serve this repo's posts for a different configured content source.
+  if (`${REPO_OWNER}/${REPO_NAME}/${REPO_BRANCH}/${CONTENT_DIR}` !== 'hybridx/blog/main/content') return [];
 
-    return metas
-      .filter((m): m is PostMeta => m !== null)
-      .sort((a, b) => (a.date < b.date ? 1 : -1));
+  const files = import.meta.glob<string>('../../content/*.md', {
+    eager: true,
+    query: '?raw',
+    import: 'default',
   });
+  const posts: CachedPost[] = [];
+  for (const [path, source] of Object.entries(files)) {
+    const slug = POST_FILE.exec(path.split('/').pop()!)?.[1];
+    const post = slug && parsePost(slug, source);
+    if (post) {
+      // Match Git's blob identifier so unchanged files cost no API calls on startup.
+      const sha = createHash('sha1').update(`blob ${Buffer.byteLength(source)}\0`).update(source).digest('hex');
+      posts.push({ ...post, sha });
+    }
+  }
+  return posts;
 }
 
-/**
- * Fetch one post by slug and parse its frontmatter.
- */
-export async function getPost(slug: string): Promise<Post | null> {
-  if (!/^[\w-]+$/.test(slug)) return null; // slug allow-list, no path tricks
+type CachedPost = Post & { sha?: string };
 
-  return cached<Post | null>(`posts:item:${slug}`, async () => {
-    const rawRes = await fetch(`${RAW_BASE}/${CONTENT_DIR}/${slug}.md?t=${Date.now()}`, {
-      headers: ghHeaders({ Accept: 'text/plain' }),
+let posts = bundledPosts();
+let nextRefresh = 0;
+let refreshing: Promise<void> | undefined;
+
+async function fetchPosts(): Promise<CachedPost[]> {
+  const signal = AbortSignal.timeout(5000);
+  const headers: Record<string, string> = { 'User-Agent': 'blog.181094.xyz content fetcher' };
+  if (GITHUB_TOKEN) headers.Authorization = `Bearer ${GITHUB_TOKEN}`;
+
+  const url = `${API_BASE}/contents/${CONTENT_DIR}?ref=${encodeURIComponent(REPO_BRANCH)}&t=${Date.now()}`;
+  const res = await fetch(url, { headers, signal });
+  if (!res.ok) throw new Error(`GitHub contents HTTP ${res.status}`);
+  const entries: GhContentEntry[] = await res.json();
+
+  // Read the exact blobs from the listing so a concurrent push cannot mix versions.
+  const files = entries.filter((entry) => entry.type === 'file' && POST_FILE.test(entry.name));
+  return Promise.all(files.map(async ({ name, sha }): Promise<CachedPost> => {
+    const slug = name.slice(0, -3);
+    const cached = posts.find((post) => post.slug === slug && post.sha === sha);
+    if (cached) return cached;
+    const blob = await fetch(`${API_BASE}/git/blobs/${sha}`, {
+      headers: { ...headers, Accept: 'application/vnd.github.raw+json' },
+      signal,
     });
-    if (rawRes.status === 404) return null;
-    if (!rawRes.ok) throw new Error(`raw.githubusercontent ${rawRes.status} for ${slug}`);
-    const markdown = await rawRes.text();
+    if (!blob.ok) throw new Error(`GitHub blob HTTP ${blob.status}`);
+    const post = parsePost(slug, await blob.text());
+    if (!post) throw new Error(`Invalid post: ${name}`);
+    return { ...post, sha };
+  }));
+}
 
-    const { frontmatter, body } = parseFrontmatter(markdown);
-    if (!frontmatter.title) return null;
+export function refreshContent(): Promise<void> {
+  if (refreshing) return refreshing;
+  refreshing = fetchPosts()
+    .then((updated) => {
+      if (!updated.length) throw new Error('No valid posts returned');
+      posts = updated;
+      nextRefresh = Date.now() + CACHE_TTL_MS;
+    })
+    .catch((err) => {
+      nextRefresh = Date.now() + 30_000;
+      console.warn('Keeping previous blog content after refresh failure', err.message);
+    })
+    .finally(() => { refreshing = undefined; });
+  return refreshing;
+}
 
-    return {
-      slug,
-      title: frontmatter.title,
-      date: frontmatter.date || '',
-      excerpt: frontmatter.excerpt,
-      markdown: body,
-    } satisfies Post;
-  });
+// Start revalidation when the server loads the content module.
+if (import.meta.env.PROD) void refreshContent();
+
+async function currentPosts(): Promise<Post[]> {
+  if (Date.now() >= nextRefresh) {
+    const pending = refreshContent();
+    if (!posts.length) await pending;
+  }
+  if (!posts.length) throw new Error('No content snapshot available');
+  return posts;
+}
+
+export async function listPosts(): Promise<PostMeta[]> {
+  return (await currentPosts())
+    .map(({ slug, title, date, excerpt, topic, minutes }) => ({ slug, title, date, excerpt, topic, minutes }))
+    .sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
+}
+
+export async function getPost(slug: string): Promise<Post | null> {
+  if (!/^[\w-]+$/.test(slug)) return null;
+  return (await currentPosts()).find((post) => post.slug === slug) ?? null;
 }
 
 /**
@@ -178,6 +164,3 @@ export function parseFrontmatter(src: string): {
   }
   return { frontmatter: fm, body };
 }
-
-// prewarm at startup so the very first visitor never waits for GitHub
-listPosts().catch(() => {});

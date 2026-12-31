@@ -1,6 +1,7 @@
 ---
 title: "Three laptops, one Proxmox cluster: what breaks and what doesn't"
 date: "2026-12-27"
+topic: Homelab
 excerpt: "My homelab runs on three Proxmox nodes behind a residential connection with unreliable power. Here's the topology, the failure modes I've actually hit, and the parts that turned out to be over-engineered."
 ---
 

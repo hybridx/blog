@@ -7,9 +7,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // https://astro.build/config
 export default defineConfig({
+  site: 'https://blog.181094.xyz',
   output: 'server',
+  session: false,
+  build: { inlineStylesheets: 'never' },
   adapter: node({
     mode: 'standalone',
+    bodySizeLimit: 1024 * 1024,
   }),
   vite: {
     resolve: {

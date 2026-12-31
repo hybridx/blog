@@ -1,11 +1,10 @@
 import type { APIRoute } from 'astro';
 import crypto from 'node:crypto';
-import { clearContentCache } from '../../lib/github';
+import { refreshContent } from '../../lib/github';
 
 /**
  * GitHub push webhook: verifies X-Hub-Signature-256 against WEBHOOK_SECRET
- * and invalidates the content cache, so the next request re-fetches posts
- * from the repo. Push a post to main -> it appears on the site.
+ * and starts a refresh without interrupting readers.
  */
 
 function verifySignature(rawBody: string, signatureHeader: string | null, secret: string): boolean {
@@ -26,15 +25,30 @@ export const POST: APIRoute = async ({ request }) => {
     });
   }
 
+  const signature = request.headers.get('x-hub-signature-256');
+  if (!signature || !/^sha256=[a-f0-9]{64}$/.test(signature)) {
+    return new Response(null, { status: 401 });
+  }
   const rawBody = await request.text();
-  if (!verifySignature(rawBody, request.headers.get('x-hub-signature-256'), secret)) {
+  if (!verifySignature(rawBody, signature, secret)) {
     return new Response(JSON.stringify({ ok: false, error: 'invalid signature' }), {
       status: 401,
       headers: { 'Content-Type': 'application/json' },
     });
   }
 
-  clearContentCache();
+  if (request.headers.get('x-github-event') === 'push') {
+    let payload;
+    try {
+      payload = JSON.parse(rawBody);
+    } catch {
+      return new Response(null, { status: 400 });
+    }
+    const repo = `${process.env.BLOG_REPO_OWNER || 'hybridx'}/${process.env.BLOG_REPO_NAME || 'blog'}`;
+    if (payload?.repository?.full_name === repo && payload.ref === 'refs/heads/' + (process.env.BLOG_REPO_BRANCH || 'main')) {
+      void refreshContent();
+    }
+  }
   return new Response(JSON.stringify({ ok: true }), {
     status: 200,
     headers: { 'Content-Type': 'application/json' },

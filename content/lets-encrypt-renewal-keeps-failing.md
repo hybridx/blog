@@ -1,6 +1,7 @@
 ---
 title: "Why your Let's Encrypt renewal keeps failing (and it's not you)"
 date: "2026-12-24"
+topic: Homelab
 excerpt: "Spent an evening debugging why HTTP-01 challenges timed out for a DDNS hostname. Turns out my ISP silently blocks inbound port 80 on residential connections."
 ---
 

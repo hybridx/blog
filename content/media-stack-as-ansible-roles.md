@@ -1,6 +1,7 @@
 ---
 title: "My whole media stack is Ansible roles now"
 date: "2026-12-21"
+topic: Homelab
 excerpt: "Jellyfin, Sonarr, Radarr, Prowlarr, Overseerr, qBittorrent, Transmission and Flaresolverr - all deployable with one playbook. Here's the role layout, the volumes wiring, and the permission trick that took me the longest to get right."
 ---
 

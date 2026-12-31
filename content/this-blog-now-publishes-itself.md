@@ -1,6 +1,7 @@
 ---
 title: "This blog now publishes itself"
 date: "2026-12-31"
+topic: Engineering
 excerpt: "Posts on this site are just Markdown files in a GitHub repo. Push to main and the site picks them up within seconds - no CMS, no rebuild job, nothing to babysit."
 ---
 
@@ -28,3 +29,10 @@ it lives elsewhere. The database only holds things that genuinely need
 one - comments, sessions.
 
 This post, of course, was published exactly that way.
+
+## Update after a DNS outage
+
+The blog now starts with the Markdown bundled at deployment. A signed push
+starts a background refresh, and the next read after five minutes checks for
+changes if a webhook was missed. Readers keep the last complete snapshot
+while that happens. [Here's what led to the change](/blog/a-ten-second-page/).

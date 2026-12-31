@@ -1,90 +1,85 @@
-# Astro Starter Kit: Minimal
+# [Notes from the Homelab](https://blog.181094.xyz/)
+
+<img align="right" src="public/lab.svg" width="280" alt="A stack of servers and an open laptop" />
+
+I'm Deepesh Nair. I write about the frontend, the machines at home that serve it, and the occasional DNS outage that connects the two.
+
+[Read the blog](https://blog.181094.xyz/) · [Browse the Markdown](content/) · [RSS](https://blog.181094.xyz/rss.xml) · [About](https://blog.181094.xyz/about/)
+
+### Start here
+
+- [How a 2.5 KB page took ten seconds to load](content/a-ten-second-page.md)
+- [The back button is part of your frontend](content/what-the-back-button-should-remember.md)
+- [Three laptops, one Proxmox cluster](content/three-laptops-one-proxmox-cluster.md)
+
+<br clear="right" />
+
+## Publishing
+
+Add a file such as `content/first-post.md`. Use letters, numbers, hyphens or underscores in the filename. The filename becomes the URL at `/blog/first-post/`.
+
+```markdown
+---
+title: "My first post"
+date: "2026-12-31"
+topic: Frontend
+excerpt: "One short paragraph for the index and RSS readers."
+---
+
+Write the article here.
+```
+
+Push to `main`. Everything in `content/` is public. A signed GitHub push starts a refresh. If delivery fails, a read after five minutes triggers the same check. A reader can see the previous version while that runs. No code deployment is needed for a Markdown edit.
+
+## How the site works
+
+```mermaid
+flowchart LR
+    Reader -->|HTTPS| Proxy[Reverse proxy]
+    Proxy --> Web[Astro on Node]
+    Web --> Posts[In-memory posts]
+    Files[Markdown in the build] -->|Cold start| Posts
+    Repo[GitHub main] -->|Signed push| Web
+    Web -->|Background check| API[GitHub Contents API]
+    API -->|Complete snapshot| Posts
+    Owner[Manual deploy] --> CI[GitHub-hosted checks]
+    Host[Homelab publisher] -->|Verify successful run| CI
+    Host -->|Build and test exact commit| Web
+```
+
+- [Content loader](src/lib/github.ts) bundles the posts at build time, checks the directory listing and downloads changed blobs by their Git identifiers. Concurrent readers share one refresh. Failed refreshes retain the previous snapshot. A restart during an outage falls back to the last deployment.
+- [Article rendering](src/lib/markdown.ts) parses Markdown and sanitizes the HTML. Search and filters operate on the titles, summaries and metadata already on the page. The articles work without client JavaScript.
+- [Health](src/pages/api/health.ts) checks the article snapshot and any configured PostgreSQL or MinIO connections. A null value means unconfigured. The production reading path uses neither service. The unfinished admin, OAuth, upload and comment routes are disabled in production.
+- [The production layout](src/layouts/Base.astro) loads fonts and artwork from the same origin. The [RSS feed](src/pages/rss.xml.ts) uses the same post list as the homepage.
+
+## Local development
+
+Use Node 24.24.0 and npm. A public checkout needs no tokens or database to display posts.
 
 ```sh
-npm create astro@latest -- --template minimal
+npm ci --ignore-scripts
+npm start
 ```
 
-> 🧑‍🚀 **Seasoned astronaut?** Delete this file. Have fun!
-
-## 🚀 Project Structure
-
-Inside of your Astro project, you'll see the following folders and files:
-
-```text
-/
-├── public/
-├── src/
-│   └── pages/
-│       └── index.astro
-└── package.json
-```
-
-Astro looks for `.astro` or `.md` files in the `src/pages/` directory. Each page is exposed as a route based on its file name.
-
-There's nothing special about `src/components/`, but that's where we like to put any Astro/React/Vue/Svelte/Preact components.
-
-Any static assets, like images, can be placed in the `public/` directory.
-
-## 🧞 Commands
-
-All commands are run from the root of the project, from a terminal:
-
-| Command                   | Action                                           |
-| :------------------------ | :----------------------------------------------- |
-| `npm install`             | Installs dependencies                            |
-| `npm run dev`             | Starts local dev server at `localhost:4321`      |
-| `npm run build`           | Build your production site to `./dist/`          |
-| `npm run preview`         | Preview your build locally, before deploying     |
-| `npm run astro ...`       | Run CLI commands like `astro add`, `astro check` |
-| `npm run astro -- --help` | Get help using the Astro CLI                     |
-
-## Local stack (Podman or Docker)
-
-This app expects **PostgreSQL** and **MinIO** with the same env names you use in production (`DATABASE_URL`, `MINIO_*`). For local development:
-
-1. Copy env template: `cp .env.example .env` and edit secrets (OAuth, `SESSION_SECRET`, etc.).
-2. Start services: `podman compose up -d` or `docker compose up -d` (see `compose.yaml`). Convenience scripts: `npm run compose:up` / `compose:down` / `compose:logs` (these use Podman; use `docker compose …` directly if you prefer Docker).
-3. Apply the Drizzle schema: `npm run db:push` (or `npx drizzle-kit push`).
-4. Run the app: `npm run dev`.
-
-Postgres listens on **5432**, MinIO API on **9000**, MinIO console on **9001**. The `minio-init` service creates the `blog-images` bucket to match `MINIO_BUCKET` in `.env.example`.
-
-### Verify Postgres and MinIO
-
-**1. Schema reaches the database** (strong signal that `DATABASE_URL` is correct):
+Visit [localhost:4321](http://localhost:4321). Run the same offline checks as CI after building.
 
 ```sh
-npm run db:push
+npm run build
+node --test tests/site.mjs
+npm audit --audit-level=high
 ```
 
-If this completes without error, Drizzle can connect and apply the schema.
+The test stalls GitHub, opens every post, checks the feed, exercises signed and rejected pushes and simulates a failed download. For optional local services see [compose.yaml](compose.yaml) and [.env.example](.env.example). Keep credentials outside the repository.
 
-**2. Postgres is accepting connections** (no app required):
+## Releasing code
 
-```sh
-# If you use Compose from this repo (service name `postgres`):
-podman compose exec postgres pg_isready -U blog -d blog
-# or: docker compose exec postgres pg_isready -U blog -d blog
-```
+1. The owner runs [deploy](https://github.com/hybridx/blog/actions/workflows/deploy.yml) on `main`. The hosted runner checks the selected SHA, verifies Node, installs locked dependencies with lifecycle scripts disabled, audits, builds and tests. The workflow has no token permissions or deployment secrets.
+2. A [timer](ops/blog-publish.timer) on the homelab checks GitHub about every three minutes. The [approval check](ops/check-release.py) verifies the workflow, repository, branch, actor, triggering actor and current commit. If main advances before activation, run the workflow on the new head.
+3. An unprivileged [publisher](ops/publish.sh) builds and tests a fresh checkout. The service switches releases through a symlink. A [live check](ops/restart.sh) verifies health and article links and restores the previous release on failure when one exists. The GitHub check confirms eligibility. Verify the actual rollout on the host.
+4. The [web process](ops/runtime.conf) runs under a separate dynamic identity with a read-only filesystem. The host administrator installs the files in [ops](ops/) separately. A repository push cannot update the installed system units or privileged restart script.
 
-You should see `accepting connections`. Optional: `podman compose exec postgres psql -U blog -d blog -c 'SELECT 1'`.
+### Operations
 
-**3. MinIO API responds** (process is up):
-
-```sh
-curl -sf http://localhost:9000/minio/health/live && echo " OK"
-```
-
-**4. App-level check** (loads `.env`, uses the same clients as production code). With the stack up and **`npm run dev`** running:
-
-```sh
-curl -s http://localhost:4321/api/health
-```
-
-You should get JSON with `"database": true` and `"minio": true` when both services match `.env`. If Postgres is down, this returns **503** and `"database": false`. If MinIO credentials or the bucket are wrong, `"minio"` stays false while Postgres can still be true.
-
-**Troubleshooting `"database": false` but `"minio": true`:** MinIO can still pass when defaults match your local stack, while Postgres fails if `DATABASE_URL` is wrong or unreachable. Ensure `DATABASE_URL` in `.env` uses **`localhost`** (or `127.0.0.1`) when you run `npm run dev` on your machine—not the Docker service name `postgres` (that hostname only works inside the Compose network). The app loads `.env` via `dotenv` in `src/lib/load-env.ts` so `process.env` matches what you use in production. After fixing `.env`, restart `npm run dev`.
-
-## 👀 Want to learn more?
-
-Feel free to check [our documentation](https://docs.astro.build) or jump into our [Discord server](https://astro.build/chat).
+- Review the publisher with `journalctl -u blog-publish.service` and the web service with `journalctl -u blog.service`. Watch available disk space because previous releases are retained.
+- Configure a GitHub push webhook with JSON, TLS verification and a dedicated `WEBHOOK_SECRET` matching the server's environment. The endpoint is `https://blog.181094.xyz/api/webhook`.
+- Check [health](https://blog.181094.xyz/api/health) and open an article after a release. Earlier design notes in `docs/` describe experiments and future options. This README describes the deployed path.

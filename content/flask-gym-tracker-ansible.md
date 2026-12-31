@@ -1,6 +1,7 @@
 ---
 title: "A Flask gym tracker, deployed the boring way with Ansible"
 date: "2026-12-15"
+topic: Engineering
 excerpt: "My gym's workout page grew a Flask + SQLite backend with an admin panel, and the whole thing - app, gunicorn, backups, permissions - is deployed by a single Ansible playbook. Small projects deserve boring deployments too."
 ---
 

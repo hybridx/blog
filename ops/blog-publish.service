@@ -1,0 +1,28 @@
+[Unit]
+Description=Pull an approved blog release
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=blog-publisher
+StateDirectory=blog-publisher
+RuntimeDirectory=blog-publisher
+Environment=PATH=/opt/node-v24.24.0-linux-x64/bin:/usr/bin:/bin
+Environment=HOME=/var/lib/blog-publisher
+Environment=ASTRO_TELEMETRY_DISABLED=1
+Environment=GIT_TERMINAL_PROMPT=0
+ExecCondition=/usr/bin/python3 -I /usr/local/lib/blog/check-release.py
+ExecStart=/bin/bash /usr/local/lib/blog/publish.sh
+ExecStartPost=+/bin/bash /usr/local/lib/blog/restart.sh
+TimeoutStartSec=10min
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+InaccessiblePaths=-/opt/actions-runner -/opt/blog -/etc/blog

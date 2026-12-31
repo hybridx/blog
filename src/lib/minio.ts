@@ -1,72 +1,48 @@
 import './load-env';
-import * as Minio from 'minio';
+import {
+  DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand,
+  S3Client, paginateListObjectsV2,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
-let client: Minio.Client | null = null;
+const Bucket = process.env.MINIO_BUCKET ?? 'blog-images';
+const host = process.env.MINIO_ENDPOINT || 'localhost:9000';
+const protocol = process.env.MINIO_USE_SSL === 'true' ? 'https' : 'http';
+const client = new S3Client({
+  endpoint: `${protocol}://${host.includes(':') ? host : host + ':9000'}`,
+  region: process.env.MINIO_REGION || 'us-east-1',
+  forcePathStyle: true,
+  credentials: {
+    accessKeyId: process.env.MINIO_ACCESS_KEY ?? 'minioadmin',
+    secretAccessKey: process.env.MINIO_SECRET_KEY ?? 'minioadmin',
+  },
+});
 
-function parseEndpoint(): { host: string; port: number; useSSL: boolean } {
-  const raw = process.env.MINIO_ENDPOINT ?? 'localhost:9000';
-  const useSSL = process.env.MINIO_USE_SSL === 'true';
-  if (raw.includes(':')) {
-    const [host, portStr] = raw.split(':');
-    return { host: host!, port: Number(portStr) || 9000, useSSL };
-  }
-  return { host: raw, port: 9000, useSSL };
-}
-
-function getClient(): Minio.Client {
-  if (!client) {
-    const { host, port, useSSL } = parseEndpoint();
-    client = new Minio.Client({
-      endPoint: host,
-      port,
-      useSSL,
-      accessKey: process.env.MINIO_ACCESS_KEY ?? 'minioadmin',
-      secretKey: process.env.MINIO_SECRET_KEY ?? 'minioadmin',
-    });
-  }
-  return client;
-}
-
-const BUCKET = process.env.MINIO_BUCKET ?? 'blog-images';
-
-/** True if the client can reach MinIO and the configured bucket exists. */
 export async function checkMinioConnection(): Promise<boolean> {
   try {
-    const c = getClient();
-    return await c.bucketExists(BUCKET);
+    await client.send(new HeadBucketCommand({ Bucket }), { abortSignal: AbortSignal.timeout(3000) });
+    return true;
   } catch {
     return false;
   }
 }
 
-export async function uploadImage(
-  _file: Buffer,
-  key: string,
-  _contentType: string,
-): Promise<void> {
-  const c = getClient();
-  await c.putObject(BUCKET, key, _file);
+export async function uploadImage(Body: Buffer, Key: string, ContentType: string): Promise<void> {
+  await client.send(new PutObjectCommand({ Bucket, Key, Body, ContentType }));
 }
 
-export async function getImageUrl(key: string): Promise<string> {
-  const c = getClient();
-  return c.presignedGetObject(BUCKET, key, 7 * 24 * 60 * 60);
+export function getImageUrl(Key: string): Promise<string> {
+  return getSignedUrl(client, new GetObjectCommand({ Bucket, Key }), { expiresIn: 7 * 86400 });
 }
 
 export async function listImages(): Promise<string[]> {
-  const c = getClient();
   const names: string[] = [];
-  const stream = c.listObjectsV2(BUCKET, '', true);
-  return new Promise((resolve, reject) => {
-    stream.on('data', (obj) => {
-      if (obj.name) names.push(obj.name);
-    });
-    stream.on('error', reject);
-    stream.on('end', () => resolve(names));
-  });
+  for await (const page of paginateListObjectsV2({ client }, { Bucket })) {
+    for (const object of page.Contents ?? []) if (object.Key) names.push(object.Key);
+  }
+  return names;
 }
 
-export async function deleteImage(key: string): Promise<void> {
-  const c = getClient();
-  await c.removeObject(BUCKET, key);
+export async function deleteImage(Key: string): Promise<void> {
+  await client.send(new DeleteObjectCommand({ Bucket, Key }));
 }

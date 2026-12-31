@@ -1,6 +1,7 @@
 ---
 title: "Hand-rolled auth beats a framework (for small things)"
 date: "2026-12-10"
+topic: Security
 excerpt: "For a small internal tool I needed one password gate - not OAuth, not a session framework. Node's built-in crypto gives you scrypt hashing, HMAC-signed cookies and rate limiting in about 60 lines. Here's the pattern."
 ---
 

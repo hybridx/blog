@@ -1,6 +1,7 @@
 ---
 title: "What a fake sudo prompt taught me about password prompts"
 date: "2026-12-30"
+topic: Security
 excerpt: "The scariest part of building a phishing demo wasn't the exfiltration - it was how hard it was to make the fake prompt look wrong. Password prompts are a trust shortcut, and trust shortcuts get abused."
 ---
 
