@@ -29,7 +29,7 @@ excerpt: "One short paragraph for the index and RSS readers."
 Write the article here.
 ```
 
-Push to `main`. Everything in `content/` is public. A signed GitHub push starts a refresh. If delivery fails, a read after five minutes triggers the same check. A reader can see the previous version while that runs. No code deployment is needed for a Markdown edit.
+Push to `main`. Everything in `content/` is public. A signed GitHub push starts a refresh. The server also checks every five minutes even when there are no visitors, so publishing works if webhook delivery fails. A reader can see the previous version while that runs. No code deployment is needed for a Markdown edit.
 
 ## How the site works
 
@@ -80,7 +80,7 @@ The test stalls GitHub, opens every post, checks the feed, exercises signed and 
 
 ### Operations
 
-- Review the publisher with `journalctl -u blog-publish.service` and the web service with `journalctl -u blog.service`. Watch available disk space because previous releases are retained.
+- Review the publisher with `journalctl -u blog-publish.service` and the web service with `journalctl -u blog.service`. Releases are retained for rollback. The host checks free space and attempts a build once per approved run. Re-run the workflow after correcting a failed build.
 - Configure a GitHub push webhook with JSON, TLS verification and a dedicated `WEBHOOK_SECRET` matching the server's environment. The endpoint is `https://blog.181094.xyz/api/webhook`.
 - Check [health](https://blog.181094.xyz/api/health) and open an article after a release. Earlier design notes in `docs/` describe experiments and future options. This README describes the deployed path.
 

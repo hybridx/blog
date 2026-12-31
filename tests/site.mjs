@@ -10,6 +10,12 @@ test('the built blog works offline and refreshes atomically', { timeout: 15000 }
   process.env.ASTRO_NODE_AUTOSTART = 'disabled';
   process.env.WEBHOOK_SECRET = 'test-only';
   const request = globalThis.fetch;
+  const schedule = globalThis.setTimeout;
+  let poll;
+  t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => {
+    if (ms === 300_000) poll = callback;
+    return schedule(callback, ms, ...args);
+  });
   let requests = 0;
   let scenario = 'offline';
   const stalled = Promise.withResolvers();
@@ -82,4 +88,7 @@ test('the built blog works offline and refreshes atomically', { timeout: 15000 }
   assert.equal(requests, 5);
   assert.match(await home(), /Updated post/);
   assert.doesNotMatch(await home(), /blog\/broken/);
+  scenario = 'fresh';
+  await poll();
+  assert.equal(requests, 6, 'the scheduled refresh runs without a webhook or reader');
 });

@@ -74,6 +74,7 @@ type CachedPost = Post & { sha?: string };
 let posts = bundledPosts();
 let nextRefresh = 0;
 let refreshing: Promise<void> | undefined;
+let poll: NodeJS.Timeout | undefined;
 
 async function fetchPosts(): Promise<CachedPost[]> {
   const signal = AbortSignal.timeout(5000);
@@ -114,7 +115,14 @@ export function refreshContent(): Promise<void> {
       nextRefresh = Date.now() + 30_000;
       console.warn('Keeping previous blog content after refresh failure', err.message);
     })
-    .finally(() => { refreshing = undefined; });
+    .finally(() => {
+      refreshing = undefined;
+      // Keep quiet sites current even if the inbound webhook cannot reach the host.
+      if (import.meta.env.PROD) {
+        clearTimeout(poll);
+        poll = setTimeout(refreshContent, CACHE_TTL_MS).unref();
+      }
+    });
   return refreshing;
 }
 

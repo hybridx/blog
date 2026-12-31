@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from urllib.request import urlopen
@@ -26,8 +27,14 @@ if not (
 ):
     raise SystemExit('Unexpected release metadata')
 
-current = Path(os.environ['STATE_DIRECTORY']) / 'current'
+state = Path(os.environ['STATE_DIRECTORY'])
+current = state / 'current'
 if current.is_symlink() and current.resolve().name.startswith('release-' + sha + '-'):
+    raise SystemExit(1)
+# A failed build must not consume another checkout on every timer tick.
+attempt = state / 'last-attempt'
+key = f"{run['id']}-{run['run_attempt']}"
+if attempt.exists() and attempt.read_text() == key:
     raise SystemExit(1)
 head = subprocess.check_output(
     ['git', 'ls-remote', 'https://github.com/hybridx/blog.git', 'refs/heads/main'],
@@ -35,4 +42,7 @@ head = subprocess.check_output(
 ).split()[0]
 if head != sha:
     raise SystemExit(1)
+if shutil.disk_usage(state).free < 1024**3:
+    raise SystemExit('Less than 1 GiB free for a new release')
 Path(os.environ['RUNTIME_DIRECTORY'], 'commit').write_text(sha)
+attempt.write_text(key)

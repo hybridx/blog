@@ -33,6 +33,6 @@ This post, of course, was published exactly that way.
 ## Update after a DNS outage
 
 The blog now starts with the Markdown bundled at deployment. A signed push
-starts a background refresh, and the next read after five minutes checks for
-changes if a webhook was missed. Readers keep the last complete snapshot
+starts a background refresh, and the server checks every five minutes even
+when the site is quiet. Readers keep the last complete snapshot
 while that happens. [Here's what led to the change](/blog/a-ten-second-page/).
