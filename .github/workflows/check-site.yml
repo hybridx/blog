@@ -1,0 +1,24 @@
+name: Check public site
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    if: >-
+      github.repository == 'hybridx/blog' && github.ref == 'refs/heads/main' &&
+      github.actor == 'hybridx' && github.triggering_actor == 'hybridx'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Read the live homepage and RSS feed from outside the homelab
+        run: |
+          base=https://blog.181094.xyz
+          curl -fsS --max-time 15 --connect-timeout 8 --retry 1 \
+            -w 'Home HTTP %{http_code} DNS %{time_namelookup}s TCP %{time_connect}s TLS %{time_appconnect}s first byte %{time_starttransfer}s\n' \
+            "$base/" -o home.html
+          grep -q '<h2><a href="/blog/' home.html
+          curl -fsS --max-time 10 "$base/rss.xml" -o feed.xml
+          grep -q '<item>' feed.xml

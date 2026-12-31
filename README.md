@@ -83,3 +83,5 @@ The test stalls GitHub, opens every post, checks the feed, exercises signed and 
 - Review the publisher with `journalctl -u blog-publish.service` and the web service with `journalctl -u blog.service`. Watch available disk space because previous releases are retained.
 - Configure a GitHub push webhook with JSON, TLS verification and a dedicated `WEBHOOK_SECRET` matching the server's environment. The endpoint is `https://blog.181094.xyz/api/webhook`.
 - Check [health](https://blog.181094.xyz/api/health) and open an article after a release. Earlier design notes in `docs/` describe experiments and future options. This README describes the deployed path.
+
+Use [Check public site](https://github.com/hybridx/blog/actions/workflows/check-site.yml) to verify the homepage and RSS feed from outside the LAN. This read-only workflow runs independently of deployment.
