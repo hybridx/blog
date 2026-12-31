@@ -17,22 +17,50 @@ const RAW_BASE = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/$
 
 export const CACHE_TTL_MS = 5 * 60 * 1000; // 5 min: implicit polling fallback
 
-type CacheEntry<T> = { value: T; fetchedAt: number };
+/**
+ * Stale-while-revalidate cache (L1 from the LLD): a fresh value is served
+ * instantly; after the TTL the stale value is STILL served instantly while
+ * a single-flight background refresh runs. Only the very first request
+ * after boot (or a webhook cache clear) waits for GitHub.
+ */
+const fresh = new Map<string, { value: unknown; fetchedAt: number }>();
+const stale = new Map<string, unknown>();
+const inflight = new Map<string, Promise<unknown>>();
 
-const cache = new Map<string, CacheEntry<unknown>>();
+async function cached<T>(key: string, refresh: () => Promise<T>): Promise<T> {
+  const hit = fresh.get(key);
+  if (hit && Date.now() - hit.fetchedAt < CACHE_TTL_MS) return hit.value as T;
+
+  if (!inflight.has(key)) {
+    const p = (async () => {
+      const v = await refresh();
+      fresh.set(key, { value: v, fetchedAt: Date.now() });
+      stale.set(key, v);
+      return v;
+    })();
+    p.catch(() => {}); // rejections are surfaced below, never unhandled
+    inflight.set(key, p);
+    p.finally(() => inflight.delete(key));
+  }
+
+  if (stale.has(key)) return stale.get(key) as T; // serve stale, refresh runs
+  return inflight.get(key) as Promise<T>;          // first ever: wait once
+}
 
 function getCached<T>(key: string): T | null {
-  const hit = cache.get(key);
+  const hit = fresh.get(key);
   if (hit && Date.now() - hit.fetchedAt < CACHE_TTL_MS) return hit.value as T;
   return null;
 }
 
 function setCached<T>(key: string, value: T): void {
-  cache.set(key, { value, fetchedAt: Date.now() });
+  fresh.set(key, { value, fetchedAt: Date.now() });
+  stale.set(key, value);
 }
 
 export function clearContentCache(): void {
-  cache.clear();
+  fresh.clear();
+  stale.clear();
 }
 
 function ghHeaders(extra: Record<string, string> = {}): Record<string, string> {
@@ -76,24 +104,27 @@ interface GhContentEntry {
  * List post metadata for every `content/*.md` file, newest first.
  */
 export async function listPosts(): Promise<PostMeta[]> {
-  const cacheKey = 'posts:list';
-  const cached = getCached<PostMeta[]>(cacheKey);
-  if (cached) return cached;
+  return cached('posts:list', async () => {
+    const res = await ghFetch(`${API_BASE}/contents/${CONTENT_DIR}?t=${Date.now()}`);
+    const entries = (await res.json()) as GhContentEntry[];
 
-  const res = await ghFetch(`${API_BASE}/contents/${CONTENT_DIR}?t=${Date.now()}`);
-  const entries = (await res.json()) as GhContentEntry[];
-  const posts: PostMeta[] = [];
+    // fetch all posts in parallel - one round trip, not N serial ones
+    const metas = await Promise.all(
+      entries
+        .filter((e) => e.type === 'file' && e.name.endsWith('.md'))
+        .map(async (e): Promise<PostMeta | null> => {
+          const slug = e.name.replace(/\.md$/, '');
+          const post = await getPost(slug).catch(() => null);
+          return post
+            ? { slug: post.slug, title: post.title, date: post.date, excerpt: post.excerpt }
+            : null;
+        })
+    );
 
-  for (const entry of entries) {
-    if (entry.type !== 'file' || !entry.name.endsWith('.md')) continue;
-    const slug = entry.name.replace(/\.md$/, '');
-    const post = await getPost(slug).catch(() => null);
-    if (post) posts.push({ slug: post.slug, title: post.title, date: post.date, excerpt: post.excerpt });
-  }
-
-  posts.sort((a, b) => (a.date < b.date ? 1 : -1));
-  setCached(cacheKey, posts);
-  return posts;
+    return metas
+      .filter((m): m is PostMeta => m !== null)
+      .sort((a, b) => (a.date < b.date ? 1 : -1));
+  });
 }
 
 /**
@@ -102,29 +133,25 @@ export async function listPosts(): Promise<PostMeta[]> {
 export async function getPost(slug: string): Promise<Post | null> {
   if (!/^[\w-]+$/.test(slug)) return null; // slug allow-list, no path tricks
 
-  const cacheKey = `posts:item:${slug}`;
-  const cached = getCached<Post>();
-  if (cached) return cached;
+  return cached<Post | null>(`posts:item:${slug}`, async () => {
+    const rawRes = await fetch(`${RAW_BASE}/${CONTENT_DIR}/${slug}.md?t=${Date.now()}`, {
+      headers: ghHeaders({ Accept: 'text/plain' }),
+    });
+    if (rawRes.status === 404) return null;
+    if (!rawRes.ok) throw new Error(`raw.githubusercontent ${rawRes.status} for ${slug}`);
+    const markdown = await rawRes.text();
 
-  const rawRes = await fetch(`${RAW_BASE}/${CONTENT_DIR}/${slug}.md?t=${Date.now()}`, {
-    headers: ghHeaders({ Accept: 'text/plain' }),
+    const { frontmatter, body } = parseFrontmatter(markdown);
+    if (!frontmatter.title) return null;
+
+    return {
+      slug,
+      title: frontmatter.title,
+      date: frontmatter.date || '',
+      excerpt: frontmatter.excerpt,
+      markdown: body,
+    } satisfies Post;
   });
-  if (rawRes.status === 404) return null;
-  if (!rawRes.ok) throw new Error(`raw.githubusercontent ${rawRes.status} for ${slug}`);
-  const markdown = await rawRes.text();
-
-  const { frontmatter, body } = parseFrontmatter(markdown);
-  if (!frontmatter.title) return null;
-
-  const post: Post = {
-    slug,
-    title: frontmatter.title,
-    date: frontmatter.date || '',
-    excerpt: frontmatter.excerpt,
-    markdown: body,
-  };
-  setCached(cacheKey, post);
-  return post;
 }
 
 /**
@@ -150,3 +177,6 @@ export function parseFrontmatter(src: string): {
   }
   return { frontmatter: fm, body };
 }
+
+// prewarm at startup so the very first visitor never waits for GitHub
+listPosts().catch(() => {});
